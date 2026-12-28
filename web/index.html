@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PDF to Text — استخراج متن فارسی PDF</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #111c33;
+      --card: #16233f;
+      --border: #26385d;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-dark: #0284c7;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --err: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Vazirmatn", "IRANSans", "Segoe UI", Tahoma, sans-serif;
+      background: radial-gradient(circle at top right, #17254a, var(--bg) 55%);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    #topProgress {
+      position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 999;
+      background: linear-gradient(90deg, transparent, var(--accent), #60a5fa, transparent);
+      background-size: 200% 100%;
+      animation: shimmer 1.2s linear infinite;
+    }
+    @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+    .hidden { display: none !important; }
+    header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 12px; padding: 14px 20px; border-bottom: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.9); position: sticky; top: 0; z-index: 10;
+    }
+    header h1 { margin: 0; font-size: 1.15rem; }
+    .sub { color: var(--muted); font-size: 0.82rem; }
+    main {
+      max-width: 1180px; margin: 0 auto; padding: 16px 20px 32px;
+      display: flex; flex-direction: column; gap: 16px;
+    }
+    .panel {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 12px;
+    }
+    .dropzone {
+      border: 1.5px dashed var(--border); border-radius: 12px; padding: 22px;
+      text-align: center; cursor: pointer; background: rgba(12, 21, 40, 0.55);
+      color: var(--muted); font-size: 0.9rem;
+    }
+    .dropzone.drag { border-color: var(--accent); color: var(--text); background: rgba(56, 189, 248, 0.08); }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
+    .row > * { flex: 1; min-width: 150px; }
+    label { font-size: 0.8rem; color: var(--muted); display: block; margin-bottom: 4px; }
+    input {
+      width: 100%; background: #0c1528; border: 1px solid var(--border);
+      color: var(--text); border-radius: 9px; padding: 8px 10px;
+      font-family: inherit; font-size: 0.86rem;
+    }
+    input:focus { outline: none; border-color: var(--accent); }
+    .btn {
+      border: 1px solid var(--border); background: var(--card); color: var(--text);
+      padding: 8px 14px; border-radius: 9px; cursor: pointer;
+      font-family: inherit; font-size: 0.86rem;
+    }
+    .btn:hover:not(:disabled) { border-color: var(--accent); color: #fff; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn.primary { background: var(--accent-dark); border-color: var(--accent); color: #fff; font-weight: 600; }
+    .btn.sm { padding: 5px 10px; font-size: 0.78rem; }
+    .pill {
+      padding: 4px 10px; border-radius: 999px; font-size: 0.78rem;
+      border: 1px solid var(--border); background: var(--card); color: var(--muted);
+    }
+    .pill.ok { color: #86efac; border-color: #166534; background: rgba(22, 101, 52, 0.25); }
+    .pill.warn { color: #fde68a; border-color: #92400e; background: rgba(146, 64, 14, 0.25); }
+    .pill.err { color: #fca5a5; border-color: #991b1b; background: rgba(153, 27, 27, 0.25); }
+    .spinner {
+      display: inline-block; width: 13px; height: 13px; border-radius: 50%;
+      border: 2px solid rgba(255,255,255,0.28); border-top-color: #fff;
+      animation: spin 0.75s linear infinite; vertical-align: -2px; margin-left: 6px;
+    }
+    .spinner.dark { border-color: rgba(56,189,248,0.25); border-top-color: var(--accent); }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .toast {
+      padding: 10px 12px; border-radius: 9px; font-size: 0.85rem;
+      border: 1px solid var(--border); background: #0c1528;
+    }
+    .toast.ok { border-color: #166534; color: #86efac; }
+    .toast.warn { border-color: #92400e; color: #fde68a; }
+    .toast.err { border-color: #991b1b; color: #fca5a5; }
+    .pages-box { display: flex; flex-direction: column; gap: 10px; }
+    .page-card {
+      background: #0c1528; border: 1px solid var(--border); border-radius: 10px;
+      padding: 14px; font-size: 0.9rem; line-height: 1.9;
+      white-space: pre-wrap; word-break: break-word;
+    }
+    .page-head {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      flex-wrap: wrap; border-bottom: 1px solid var(--border);
+      padding-bottom: 6px; margin-bottom: 8px; font-size: 0.78rem; color: var(--muted);
+    }
+    mark { background: #fde047; color: #0f172a; padding: 0 2px; border-radius: 3px; }
+    .checkbox-inline { display: flex; align-items: center; gap: 6px; font-size: 0.82rem; color: var(--muted); cursor: pointer; }
+    .checkbox-inline input { width: auto; }
+  </style>
+</head>
+<body>
+  <div id="topProgress" class="hidden"></div>
+  <header>
+    <div>
+      <h1>PDF to Text — استخراج متن فارسی PDF</h1>
+      <div class="sub">تعمیر خودکار فونت‌های فارسی Word، بازسازی خطوط راست‌به‌چپ و نمایش صفحه‌به‌صفحه</div>
+    </div>
+    <span id="busyPill" class="pill warn hidden"><span class="spinner dark"></span><span id="busyText">در حال استخراج...</span></span>
+  </header>
+
+  <main>
+    <section class="panel">
+      <div id="dropzone" class="dropzone" tabindex="0">
+        فایل <strong>PDF</strong> را اینجا بکشید یا کلیک کنید
+        <input id="fileInput" type="file" accept=".pdf" hidden>
+      </div>
+      <div class="row">
+        <button id="extractBtn" class="btn primary" type="button">استخراج متن PDF</button>
+      </div>
+      <div id="statusToast" class="toast hidden"></div>
+    </section>
+
+    <section id="resultPanel" class="panel hidden">
+      <div class="row">
+        <div>
+          <label for="searchInput">جست‌وجو در متن</label>
+          <input id="searchInput" type="text" placeholder="عبارت مورد نظر...">
+        </div>
+        <div style="flex:0 0 130px;">
+          <label for="jumpPageInput">برو به صفحه</label>
+          <input id="jumpPageInput" type="number" min="1" placeholder="مثلاً 35">
+        </div>
+        <div style="flex:0 0 auto;display:flex;gap:10px;align-items:center;">
+          <label class="checkbox-inline" style="margin:0;">
+            <input id="useNormalized" type="checkbox">
+            <span>متن normalized</span>
+          </label>
+          <button id="downloadBtn" class="btn sm" type="button">دانلود کل متن (.txt)</button>
+        </div>
+      </div>
+
+      <div id="summaryBar" class="sub"></div>
+      <div id="pagesBox" class="pages-box"></div>
+      <div id="footerRow" class="row hidden">
+        <button id="showMoreBtn" class="btn sm" type="button">نمایش ۵۰ صفحه بیشتر</button>
+        <button id="showAllBtn" class="btn sm primary" type="button">نمایش همه صفحات</button>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const state = { file: null, result: null, limit: 30 };
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s ?? "")
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const highlight = (text, q) => {
+      const safe = esc(text);
+      if (!q) return safe;
+      return safe.replace(new RegExp(escapeRegExp(esc(q)), "gi"), (m) => `<mark>${m}</mark>`);
+    };
+
+    function setToast(msg, kind = "ok") {
+      const el = $("statusToast");
+      el.textContent = msg;
+      el.className = `toast ${kind}`;
+    }
+
+    function renderPages() {
+      const data = state.result;
+      if (!data) return;
+      $("resultPanel").classList.remove("hidden");
+      const q = $("searchInput").value.trim();
+      const useNorm = $("useNormalized").checked;
+      const pages = data.pages || [];
+      const qLower = q.toLowerCase();
+      const filtered = q
+        ? pages.filter((p) => (useNorm ? p.normalized_text : p.raw_text).toLowerCase().includes(qLower))
+        : pages;
+      const shown = filtered.slice(0, state.limit);
+
+      const repaired = data.metadata?.repaired_fonts_count ?? 0;
+      $("summaryBar").textContent =
+        `${data.filename} • ${data.page_count} صفحه • فونت‌های تعمیرشده: ${repaired}` +
+        (q ? ` • ${filtered.length} صفحه منطبق` : "") +
+        ` • نمایش ${shown.length} از ${filtered.length}`;
+
+      $("pagesBox").innerHTML = shown.map((p) => {
+        const text = useNorm ? p.normalized_text : p.raw_text;
+        const body = text && text.trim()
+          ? highlight(text, q)
+          : `<span class="sub">(صفحه خالی یا بدون متن قابل استخراج)</span>`;
+        return `
+          <div class="page-card" id="page-${p.page_number}">
+            <div class="page-head">
+              <span><strong>صفحه ${p.page_number}</strong> از ${data.page_count}</span>
+              <span>
+                ${(text || "").length.toLocaleString("fa-IR")} کاراکتر
+                ${p.has_tables ? ' • <span class="pill ok">دارای جدول</span>' : ""}
+                ${p.is_likely_scanned ? ' • <span class="pill warn">احتمال اسکن</span>' : ""}
+              </span>
+            </div>
+            <div>${body}</div>
+          </div>`;
+      }).join("");
+
+      $("footerRow").classList.toggle("hidden", shown.length >= filtered.length);
+    }
+
+    async function handleExtract() {
+      if (!state.file) {
+        setToast("لطفاً ابتدا یک فایل PDF انتخاب کنید.", "warn");
+        return;
+      }
+      const btn = $("extractBtn");
+      btn.disabled = true;
+      btn.innerHTML = `<span class="spinner"></span>در حال استخراج...`;
+      $("topProgress").classList.remove("hidden");
+      $("busyPill").classList.remove("hidden");
+      const started = Date.now();
+      const timer = setInterval(() => {
+        const sec = Math.floor((Date.now() - started) / 1000);
+        $("busyText").textContent = `در حال استخراج متن... (${sec}s)`;
+      }, 1000);
+      setToast("در حال استخراج متن صفحات...", "warn");
+
+      try {
+        const fd = new FormData();
+        fd.append("file", state.file);
+        const res = await fetch("/api/extract", { method: "POST", body: fd });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        state.result = data;
+        state.limit = 30;
+        renderPages();
+        const elapsed = ((Date.now() - started) / 1000).toFixed(1);
+        setToast(`استخراج ${data.page_count} صفحه در ${elapsed} ثانیه انجام شد.`, "ok");
+      } catch (err) {
+        setToast(`خطا: ${err.message}`, "err");
+      } finally {
+        clearInterval(timer);
+        $("topProgress").classList.add("hidden");
+        $("busyPill").classList.add("hidden");
+        btn.disabled = false;
+        btn.textContent = "استخراج متن PDF";
+      }
+    }
+
+    const dz = $("dropzone");
+    const fi = $("fileInput");
+    dz.addEventListener("click", () => fi.click());
+    fi.addEventListener("change", () => {
+      if (fi.files[0]) {
+        state.file = fi.files[0];
+        dz.firstChild.textContent = `فایل انتخاب‌شده: ${state.file.name}`;
+      }
+    });
+    dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("drag"); });
+    dz.addEventListener("dragleave", () => dz.classList.remove("drag"));
+    dz.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dz.classList.remove("drag");
+      if (e.dataTransfer.files[0]) {
+        state.file = e.dataTransfer.files[0];
+        dz.firstChild.textContent = `فایل انتخاب‌شده: ${state.file.name}`;
+      }
+    });
+
+    $("extractBtn").addEventListener("click", handleExtract);
+    $("searchInput").addEventListener("input", () => { state.limit = 50; renderPages(); });
+    $("useNormalized").addEventListener("change", renderPages);
+    $("showMoreBtn").addEventListener("click", () => { state.limit += 50; renderPages(); });
+    $("showAllBtn").addEventListener("click", () => { state.limit = state.result?.pages?.length || 99999; renderPages(); });
+    $("jumpPageInput").addEventListener("change", (e) => {
+      const n = Number(e.target.value);
+      if (!n || !state.result) return;
+      if (state.limit < n) state.limit = n + 5;
+      $("searchInput").value = "";
+      renderPages();
+      document.getElementById(`page-${n}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    $("downloadBtn").addEventListener("click", () => {
+      if (!state.result) return;
+      const useNorm = $("useNormalized").checked;
+      const content = state.result.pages.map((p) =>
+        `===== صفحه ${p.page_number} از ${state.result.page_count} =====\n${useNorm ? p.normalized_text : p.raw_text}`
+      ).join("\n\n");
+      const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `${state.result.filename.replace(/\.pdf$/i, "")}.txt`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+  </script>
+</body>
+</html>
