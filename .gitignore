@@ -21,3 +21,12 @@ build/
 Thumbs.db
 .vscode/
 .idea/
+
+# Data files (keep folder structure via .gitkeep, ignore user documents & outputs)
+data/input/*
+!data/input/.gitkeep
+data/output/*
+!data/output/.gitkeep
+*.pdf
+*.doc
+*.docx

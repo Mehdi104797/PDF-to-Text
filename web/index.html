@@ -132,6 +132,17 @@
       <div id="statusToast" class="toast hidden"></div>
     </section>
 
+    <section class="panel" id="historyPanel">
+      <div class="row" style="align-items:center;justify-content:space-between;">
+        <div style="flex:1;">
+          <strong>تاریخچه فایل‌ها</strong>
+          <div class="sub">فایل‌های ورودی (<code>data/input</code>) و خروجی‌های متنی (<code>data/output</code>) — با کپی کردن فایل‌ها در این پوشه‌ها، در تاریخچه نمایش داده می‌شوند.</div>
+        </div>
+        <button id="refreshHistoryBtn" class="btn sm" type="button" style="flex:0 0 auto;">بروزرسانی تاریخچه</button>
+      </div>
+      <div id="historyList" class="pages-box"></div>
+    </section>
+
     <section id="resultPanel" class="panel hidden">
       <div class="row">
         <div>
@@ -246,8 +257,9 @@
         state.result = data;
         state.limit = 30;
         renderPages();
+        loadHistory();
         const elapsed = ((Date.now() - started) / 1000).toFixed(1);
-        setToast(`استخراج ${data.page_count} صفحه در ${elapsed} ثانیه انجام شد.`, "ok");
+        setToast(`استخراج ${data.page_count} صفحه در ${elapsed} ثانیه انجام شد و در data/input و data/output ذخیره شد.`, "ok");
       } catch (err) {
         setToast(`خطا: ${err.message}`, "err");
       } finally {
@@ -305,6 +317,76 @@
       a.click();
       URL.revokeObjectURL(a.href);
     });
+
+    function formatSize(bytes) {
+      if (bytes == null) return "";
+      if (bytes < 1024) return `${bytes} B`;
+      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+      return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    }
+
+    async function viewHistoryOutput(filename) {
+      try {
+        const res = await fetch(`/api/history/output/${encodeURIComponent(filename)}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const text = await res.text();
+        state.result = {
+          filename,
+          page_count: 1,
+          metadata: { repaired_fonts_count: 0 },
+          pages: [{
+            page_number: 1,
+            raw_text: text,
+            normalized_text: text,
+            has_tables: false,
+            is_likely_scanned: false,
+          }],
+        };
+        state.limit = 1;
+        renderPages();
+        $("resultPanel").scrollIntoView({ behavior: "smooth", block: "start" });
+      } catch (err) {
+        setToast(`خطا در خواندن فایل خروجی: ${err.message}`, "err");
+      }
+    }
+
+    async function loadHistory() {
+      const box = $("historyList");
+      try {
+        const res = await fetch("/api/history");
+        const data = await res.json();
+        const items = data.items || [];
+        if (!items.length) {
+          box.innerHTML = `<div class="sub">هنوز فایلی در تاریخچه ثبت نشده است.</div>`;
+          return;
+        }
+        box.innerHTML = items.map((item) => {
+          const dt = item.modified_at ? new Date(item.modified_at).toLocaleString("fa-IR") : "";
+          const inBtn = item.input_file
+            ? `<a class="btn sm" style="text-decoration:none;" href="/api/history/input/${encodeURIComponent(item.input_file)}" download>دانلود ورودی (${formatSize(item.input_size)})</a>`
+            : `<span class="pill warn">بدون ورودی</span>`;
+          const outBtns = item.output_file
+            ? `<button class="btn sm primary" type="button" data-view-output="${esc(item.output_file)}">مشاهده متن</button>
+               <a class="btn sm" style="text-decoration:none;" href="/api/history/output/${encodeURIComponent(item.output_file)}?download=true" download>دانلود خروجی (${formatSize(item.output_size)})</a>`
+            : `<span class="pill warn">بدون خروجی</span>`;
+          return `
+            <div class="page-card" style="padding:10px 12px;">
+              <div class="page-head" style="margin-bottom:0;border-bottom:none;padding-bottom:0;">
+                <span><strong>${esc(item.name)}</strong> <span class="sub">• ${esc(dt)}</span></span>
+                <span style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">${inBtn}${outBtns}</span>
+              </div>
+            </div>`;
+        }).join("");
+        box.querySelectorAll("[data-view-output]").forEach((btn) => {
+          btn.addEventListener("click", () => viewHistoryOutput(btn.dataset.viewOutput));
+        });
+      } catch (err) {
+        box.innerHTML = `<div class="sub">خطا در دریافت تاریخچه: ${esc(err.message)}</div>`;
+      }
+    }
+
+    $("refreshHistoryBtn").addEventListener("click", loadHistory);
+    loadHistory();
   </script>
 </body>
 </html>
