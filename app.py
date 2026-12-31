@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from pathlib import Path
+import re
 from typing import Any
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, PlainTextResponse
 
 from pdf_extractor import PyMuPDFExtractor, normalize_persian_text
@@ -44,6 +45,36 @@ def _resolve_in_dir(base: Path, filename: str) -> Path:
     return candidate
 
 
+_PERSIAN_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+
+
+def _parse_page_spec(spec: str, total_pages: int) -> set[int]:
+    """Parse expressions like '5-50', '50-', '-50', '1,3,10-15' into 1-based page numbers."""
+    cleaned = spec.translate(_PERSIAN_DIGITS).strip()
+    if not cleaned:
+        return set()
+
+    pages: set[int] = set()
+    tokens = [t.strip() for t in re.split(r"[,،;]+", cleaned) if t.strip()]
+    for token in tokens:
+        t_low = token.lower().replace("تا", "-").replace("آخَر", "end").replace("آخر", "end").replace("اول", "1")
+        if "-" in t_low:
+            parts = [p.strip() for p in t_low.split("-", 1)]
+            start_s, end_s = parts[0], parts[1]
+            start = 1 if start_s in ("", "start") else int(start_s)
+            end = total_pages if end_s in ("", "end") else int(end_s)
+            if start > end:
+                start, end = end, start
+            start = max(1, start)
+            end = min(total_pages, end)
+            pages.update(range(start, end + 1))
+        else:
+            p = int(t_low)
+            if 1 <= p <= total_pages:
+                pages.add(p)
+    return pages
+
+
 @app.get("/", include_in_schema=False)
 async def serve_ui() -> FileResponse:
     return FileResponse(_WEB_INDEX, media_type="text/html; charset=utf-8")
@@ -55,7 +86,11 @@ def health() -> dict[str, str]:
 
 
 @app.post("/api/extract")
-async def extract_pdf(file: UploadFile = File(...)) -> dict[str, Any]:  # noqa: B008
+async def extract_pdf(
+    file: UploadFile = File(...),  # noqa: B008
+    page_range: str = Form(default=""),
+    exclude_pages: str = Form(default=""),
+) -> dict[str, Any]:
     filename = _safe_filename(file.filename or "document.pdf")
     if not filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=415, detail="فقط فایل PDF پشتیبانی می‌شود.")
@@ -69,10 +104,33 @@ async def extract_pdf(file: UploadFile = File(...)) -> dict[str, Any]:  # noqa: 
         raise HTTPException(status_code=415, detail="محتوای فایل با فرمت PDF مطابقت ندارد.")
 
     extracted = _EXTRACTOR.extract_bytes(data, filename=filename)
+    total_pages = extracted.page_count
+
+    try:
+        selected = (
+            _parse_page_spec(page_range, total_pages)
+            if page_range.strip()
+            else set(range(1, total_pages + 1))
+        )
+        excluded = _parse_page_spec(exclude_pages, total_pages) if exclude_pages.strip() else set()
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail="فرمت بازه یا حذف صفحات نامعتبر است. مثال معتبر: 5-50 یا 50- یا -50 یا 1,3,10-15",
+        ) from exc
+
+    selected -= excluded
+    if not selected:
+        raise HTTPException(
+            status_code=400,
+            detail="با توجه به بازه و صفحات حذف‌شده، هیچ صفحه‌ای برای استخراج باقی نماند.",
+        )
 
     pages_out = []
     txt_chunks = []
     for page in extracted.pages:
+        if page.page_number not in selected:
+            continue
         raw = page.raw_text
         pages_out.append(
             {
@@ -84,7 +142,7 @@ async def extract_pdf(file: UploadFile = File(...)) -> dict[str, Any]:  # noqa: 
             }
         )
         txt_chunks.append(
-            f"===== صفحه {page.page_number} از {extracted.page_count} =====\n{raw}"
+            f"===== صفحه {page.page_number} از {total_pages} =====\n{raw}"
         )
 
     input_path = INPUT_DIR / filename
@@ -96,7 +154,10 @@ async def extract_pdf(file: UploadFile = File(...)) -> dict[str, Any]:  # noqa: 
     return {
         "filename": filename,
         "output_file": output_filename,
-        "page_count": extracted.page_count,
+        "page_count": len(pages_out),
+        "total_page_count": total_pages,
+        "page_range": page_range.strip() or None,
+        "exclude_pages": exclude_pages.strip() or None,
         "is_scanned": extracted.is_scanned,
         "metadata": extracted.metadata,
         "pages": pages_out,

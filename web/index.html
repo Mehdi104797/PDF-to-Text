@@ -127,6 +127,27 @@
         <input id="fileInput" type="file" accept=".pdf" hidden>
       </div>
       <div class="row">
+        <div>
+          <label for="pageRangeInput">بازه صفحات (اختیاری — خالی = همه صفحات)</label>
+          <input id="pageRangeInput" type="text" placeholder="مثال: 5-50 یا 50- یا -50 یا 1,3,10-20">
+        </div>
+        <div>
+          <label for="excludePagesInput">حذف صفحات (اختیاری — به‌جز این صفحات)</label>
+          <input id="excludePagesInput" type="text" placeholder="مثال: 1, 3, 10-15">
+        </div>
+      </div>
+      <div class="sub" style="background:rgba(12,21,40,0.55);border:1px solid var(--border);border-radius:10px;padding:10px 12px;line-height:1.9;">
+        <strong>راهنمای انتخاب صفحات:</strong>
+        <div style="display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:4px;">
+          <span>• <code>خالی</code> = از اول تا آخر (همه صفحات)</span>
+          <span>• <code>5-50</code> = از صفحه ۵ تا ۵۰</span>
+          <span>• <code>50-</code> = از صفحه ۵۰ تا آخر</span>
+          <span>• <code>-50</code> = از اول تا صفحه ۵۰</span>
+          <span>• <code>1, 3, 10-20</code> = ترکیب صفحات و بازه‌ها</span>
+          <span>• <code>حذف صفحات: 1, 3, 10-15</code> = همه به‌جز این صفحات (قابل ترکیب با بازه)</span>
+        </div>
+      </div>
+      <div class="row">
         <button id="extractBtn" class="btn primary" type="button">استخراج متن PDF</button>
       </div>
       <div id="statusToast" class="toast hidden"></div>
@@ -251,6 +272,8 @@
       try {
         const fd = new FormData();
         fd.append("file", state.file);
+        fd.append("page_range", $("pageRangeInput").value.trim());
+        fd.append("exclude_pages", $("excludePagesInput").value.trim());
         const res = await fetch("/api/extract", { method: "POST", body: fd });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
@@ -259,7 +282,8 @@
         renderPages();
         loadHistory();
         const elapsed = ((Date.now() - started) / 1000).toFixed(1);
-        setToast(`استخراج ${data.page_count} صفحه در ${elapsed} ثانیه انجام شد و در data/input و data/output ذخیره شد.`, "ok");
+        const total = data.total_page_count ?? data.page_count;
+        setToast(`استخراج ${data.page_count} صفحه از ${total} صفحه در ${elapsed} ثانیه انجام شد و در data/input و data/output ذخیره شد.`, "ok");
       } catch (err) {
         setToast(`خطا: ${err.message}`, "err");
       } finally {
